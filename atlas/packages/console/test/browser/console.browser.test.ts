@@ -200,9 +200,27 @@ describe.skipIf(SKIP !== null)('the console in a browser', () => {
       served.wrapper.strip = strip
       const framer = serveFramer(`${served.base}/admin/nodes?token=${ADMIN}`)
       const tab = await browser.tab()
+      let blockedDocument = false
+      const off = browser.on(
+        'Network.loadingFailed',
+        ({ type, errorText }) => {
+          if (
+            type === 'Document' &&
+            errorText === 'net::ERR_BLOCKED_BY_RESPONSE'
+          )
+            blockedDocument = true
+        },
+        tab.sessionId,
+      )
       try {
+        await tab.send('Network.enable')
         await tab.goto(framer.url)
         const frames = await tab.childFrames()
+        // Newer Chromium may omit a blocked frame from the frame tree.
+        if (frames.length === 0) {
+          expect(blockedDocument).toBe(true)
+          return null
+        }
         expect(frames).toHaveLength(1)
         const frame = frames[0]
         if (frame === undefined) return null
@@ -216,6 +234,7 @@ describe.skipIf(SKIP !== null)('the console in a browser', () => {
           return null
         }
       } finally {
+        off()
         await tab.close()
         framer.stop()
         served.stop()

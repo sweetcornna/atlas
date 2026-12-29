@@ -156,6 +156,7 @@ test('ControlLinks reconnects and resubscribes; only correlated replies and auth
   let subscriptions = 0,
     context: InboundContext | undefined
   const held: string[] = []
+  const received = Promise.withResolvers<void>()
   const server = (port: number): TransportServerHandle =>
     startTransportServer({
       psk,
@@ -179,7 +180,12 @@ test('ControlLinks reconnects and resubscribes; only correlated replies and auth
         expect(
           Object.keys(message.payload as Record<string, unknown>).sort(),
         ).toEqual(['actor', 'args', 'op'])
-        if ((message.payload as { op: string }).op === 'test.timeout') return
+        const { op } = message.payload as { op: string }
+        if (op === 'test.timeout') return
+        if (op === 'test.disconnect') {
+          received.resolve()
+          return
+        }
         const reply = createMessage({
           from: message.to,
           to: message.from,
@@ -255,16 +261,9 @@ test('ControlLinks reconnects and resubscribes; only correlated replies and auth
     expect(calls).toEqual([
       { node: 'worker', agent: 'main', callId: request.payload.callId },
     ])
-    const forged = createMessage({
-      from: 'qianmo://other/main',
-      to: request.to,
-      type: MessageType.HubCall,
-      payload: { callId: crypto.randomUUID(), op: 'connector.read', args: {} },
-    })
-    await expect(context!.channel.sendAndWait(forged)).rejects.toThrow()
-    expect(calls).toHaveLength(1)
     const firstConnected = hub.status()[0]!.lastConnectedAt!
-    const pending = hub.request('worker', 'test.timeout', {}, 'admin')
+    const pending = hub.request('worker', 'test.disconnect', {}, 'admin')
+    await received.promise
     await listener.stop()
     expect(await pending).toMatchObject({ ok: false, code: 'unknown' })
     expect(hub.status()[0]).toMatchObject({
@@ -279,6 +278,15 @@ test('ControlLinks reconnects and resubscribes; only correlated replies and auth
       ok: true,
       value: 'right',
     })
+
+    const forged = createMessage({
+      from: 'qianmo://other/main',
+      to: request.to,
+      type: MessageType.HubCall,
+      payload: { callId: crypto.randomUUID(), op: 'connector.read', args: {} },
+    })
+    await expect(context!.channel.sendAndWait(forged)).rejects.toThrow()
+    expect(calls).toHaveLength(1)
   } finally {
     await hub.close()
     await listener.stop()

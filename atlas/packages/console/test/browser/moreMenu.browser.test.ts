@@ -112,11 +112,9 @@ describe.skipIf(SKIP !== null)('a row’s 更多 menu in a browser', () => {
     await tab.waitFor(
       `${BUTTON}.closest('td.acts').classList.contains('is-menu-open')`,
     )
-    expect(
-      await tab.evaluate<string>(
-        `getComputedStyle(${BUTTON}.closest('td.acts > *')).opacity`,
-      ),
-    ).toBe('1')
+    await tab.waitFor(
+      `getComputedStyle(${BUTTON}.closest('td.acts > *')).opacity === '1'`,
+    )
     await tab.evaluate(`${MENU}.hidePopover()`)
     await tab.waitFor(
       `!${BUTTON}.closest('td.acts').classList.contains('is-menu-open')`,

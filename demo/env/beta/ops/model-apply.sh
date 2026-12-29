@@ -118,12 +118,17 @@ if [ "$lock_mode" = flock ]; then
 else
   lock_dir="$lock.d"
   guard_dir="$lock.guard"
+  # Ubuntu 26.04's mkdir can report success to two concurrent callers.
+  # Use the existing runtime for one exclusive mkdir on the guard.
+  take_guard() {
+    "$bun_bin" -e 'require("node:fs").mkdirSync(process.argv[1], 0o700)' "$guard_dir" 2>/dev/null
+  }
   deadline=$(($(date +%s) + lock_wait))
   # Serialize mkdir acquisition, stale reclamation and release themselves. Without this
   # guard, two reclaimers can unlink the new owner's pid after the old owner has exited.
   while :; do
     acquired=0
-    if mkdir "$guard_dir" 2>/dev/null; then
+    if take_guard; then
       if mkdir "$lock_dir" 2>/dev/null; then
         printf '%s\n' "$$" >"$lock_dir/pid"
         acquired=1
@@ -155,7 +160,7 @@ else
     # Never touch a replacement lock. A stuck guard fails closed and needs operator cleanup.
     local until_time
     until_time=$(($(date +%s) + lock_wait))
-    while ! mkdir "$guard_dir" 2>/dev/null; do
+    while ! take_guard; do
       [ "$(date +%s)" -lt "$until_time" ] || return 0
       sleep 0.1
     done

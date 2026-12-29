@@ -441,7 +441,23 @@ jobs:
       - name: Test changed omp base (${{ matrix.shard }})
         env:
           OMP_TEST_SHARD: ${{ matrix.shard }}
-        run: bun run test:ts
+        run: |
+          # WebMCP depends on the DevTools API shipped with this Puppeteer revision.
+          plan=$(bun scripts/ci-test-ts.ts local-ts --dry-run)
+          if [[ "$plan" == *"test/tools/browser-webmcp.test.ts"* ]]; then
+            PUPPETEER_EXECUTABLE_PATH=$(cd packages/coding-agent && bun -e '
+              import { Browser, install } from "@puppeteer/browsers";
+              import { PUPPETEER_REVISIONS } from "puppeteer-core/internal/revisions.js";
+              const chrome = await install({
+                browser: Browser.CHROME,
+                buildId: PUPPETEER_REVISIONS.chrome,
+                cacheDir: process.env.RUNNER_TEMP + "/chrome-for-testing",
+              });
+              console.log(chrome.executablePath);
+            ')
+            export PUPPETEER_EXECUTABLE_PATH
+          fi
+          bun run test:ts
 
   # 汇总。上面任何一个作业失败或被取消即失败；omp-test 只有在 static 判定不需要
   # 时才允许被跳过。然后核对各组的 JUnit：每个已跟踪的阡陌测试文件恰好跑过一次
