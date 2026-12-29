@@ -521,7 +521,8 @@ describe('CertificateDirectory — refresh observers are contained', () => {
     async () => {
       const a = issueNode(caDir, 'node-a', ['node-a.example.com'], root)
       await registerIssued(a, 'node-a.example.com')
-      await publishRl({ now: Date.now(), validMs: 30 * 24 * 60 * 60 * 1000 })
+      const t0 = admissibleFrom(a)
+      await publishRl({ now: t0, validMs: 30 * 24 * 60 * 60 * 1000 })
 
       const errors: string[] = []
       const seenPermanent: string[][] = []
@@ -532,9 +533,11 @@ describe('CertificateDirectory — refresh observers are contained', () => {
         const directory = new CertificateDirectory({
           caCertificatePem: readFileSync(join(caDir, 'ca.crt'), 'utf8'),
           registryUrl: server.url,
+          now: () => t0 + 1,
           onError: event => errors.push(event.phase),
         })
         await directory.refresh()
+        expect(directory.publicKeyOf(a.node)).toBe(a.keys.publicKey)
 
         directory.setRefreshSink(result => {
           if (result.permanentlyInvalidated.length === 0) return
@@ -543,7 +546,8 @@ describe('CertificateDirectory — refresh observers are contained', () => {
         })
 
         await publishRl({
-          now: Date.now(),
+          // A different list with the same issuedAt is rejected as a fork.
+          now: t0 + 1,
           validMs: 30 * 24 * 60 * 60 * 1000,
           revoke: [{ node: a.node, fingerprint256: a.fingerprint256 }],
         })
